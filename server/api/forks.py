@@ -7,15 +7,16 @@ import sys
 import os
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from ..storage.repositories import ForkRepository, SessionRepository
+from ..dependencies import require_user
+from ..services.access import get_visible_session
+from ..storage.repositories import ForkRepository
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["forks"])
 fork_repo = ForkRepository()
-session_repo = SessionRepository()
 
 
 class ForkRequest(BaseModel):
@@ -26,11 +27,13 @@ class ForkRequest(BaseModel):
 
 
 @router.post("/api/sessions/{session_id}/fork")
-async def create_fork(session_id: str, request: ForkRequest) -> dict[str, Any]:
+async def create_fork(
+    session_id: str,
+    request: ForkRequest,
+    current_user: dict = Depends(require_user),
+) -> dict[str, Any]:
     """Fork a session at a specific event, injecting an alternative LLM response."""
-    session_data = session_repo.get(session_id)
-    if session_data is None:
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found")
+    session_data = get_visible_session(session_id, current_user["id"])
 
     try:
         sdk_path = os.path.join(os.path.dirname(__file__), "..", "..", "..", "sdk")
@@ -61,19 +64,25 @@ async def create_fork(session_id: str, request: ForkRequest) -> dict[str, Any]:
 
 
 @router.get("/api/forks/{fork_id}")
-async def get_fork(fork_id: str) -> dict[str, Any]:
+async def get_fork(
+    fork_id: str,
+    current_user: dict = Depends(require_user),
+) -> dict[str, Any]:
     """Retrieve a fork result by ID."""
     fork = fork_repo.get(fork_id)
     if fork is None:
         raise HTTPException(status_code=404, detail=f"Fork {fork_id!r} not found")
+    get_visible_session(fork["session_id"], current_user["id"])
     return fork
 
 
 @router.get("/api/sessions/{session_id}/forks")
-async def list_session_forks(session_id: str) -> dict[str, Any]:
+async def list_session_forks(
+    session_id: str,
+    current_user: dict = Depends(require_user),
+) -> dict[str, Any]:
     """List all forks for a session."""
-    if session_repo.get(session_id) is None:
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found")
+    get_visible_session(session_id, current_user["id"])
 
     forks = fork_repo.list_for_session(session_id)
     return {"session_id": session_id, "forks": forks}
