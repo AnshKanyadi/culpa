@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..storage.repositories import SessionRepository
 from ..storage.team_repository import TeamRepository
 from ..dependencies import require_user
+from ..services.access import get_visible_session
 from ..services.plans import check_can_upload, compute_expires_at, get_user_usage, get_session_count
 from ..services.email import send_first_session, send_limit_reached
 
@@ -97,18 +98,7 @@ async def get_session(
     current_user: dict = Depends(require_user),
 ) -> dict[str, Any]:
     """Get a session by ID. Allowed if owned by user or team-visible to a teammate."""
-    session = session_repo.get(session_id, user_id=current_user["id"])
-    if session is None:
-        session = session_repo.get(session_id)
-        if session and session.get("visibility") == "team":
-            teammate_ids = team_repo.get_teammate_ids(current_user["id"])
-            if session.get("user_id") not in teammate_ids:
-                session = None
-        else:
-            session = None
-    if session is None:
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found")
-    return session
+    return get_visible_session(session_id, current_user["id"])
 
 
 @router.delete("/{session_id}", status_code=204)
